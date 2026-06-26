@@ -1,5 +1,7 @@
 import json
 
+import config
+
 
 def _rota(perna):
     segmentos = perna["segmentos"]
@@ -20,7 +22,7 @@ def imprimir_tabela(itinerarios):
         print("Nenhum itinerário encontrado com os critérios.")
         return
     for i, it in enumerate(itinerarios, 1):
-        print(f"{i:>2}. {it['preco']:>9} {''}  | {it['duracao_total']} min total | comprar com: {it['comprar_com']}")
+        print(f"{i:>2}. {it['preco']:>9} {config.MOEDA} | {it['duracao_total']} min total | comprar com: {it['comprar_com']}")
         print(f"     ida:   {_rota(it['perna_ida'])}  | conexões: {_conexoes(it['perna_ida'])}")
         print(f"     volta: {_rota(it['perna_volta'])}  | conexões: {_conexoes(it['perna_volta'])}")
         print()
