@@ -16,7 +16,6 @@ def _base_params():
         "sort_by": str(config.SORT_BY),
         "layover_duration": f"{config.MIN_CONEXAO_MIN},1440",
         "exclude_conns": ",".join(config.AEROPORTOS_EXCLUIDOS),
-        "api_key": config.SERPAPI_API_KEY,
     }
 
 
@@ -54,9 +53,9 @@ def normalizar_perna(grupo):
             "voo": f.get("flight_number", ""),
         })
     conexoes = []
-    for l in grupo.get("layovers", []):
+    for lay in grupo.get("layovers", []):
         conexoes.append({
-            "aeroporto": l.get("id", ""),
-            "duracao_min": l.get("duration", 0),
+            "aeroporto": lay.get("id", ""),
+            "duracao_min": lay.get("duration", 0),
         })
     return {"segmentos": segmentos, "conexoes": conexoes}

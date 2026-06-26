@@ -12,8 +12,15 @@ def _grupos(resultado):
     return (resultado.get("best_flights") or []) + (resultado.get("other_flights") or [])
 
 
+def _chave_itinerario(perna_ida, perna_volta, preco):
+    def horarios(p):
+        return tuple((s["de"], s["para"], s["partida"], s["chegada"]) for s in p["segmentos"])
+    return (horarios(perna_ida), horarios(perna_volta), preco)
+
+
 def buscar_itinerarios():
     encontrados = []
+    vistos = set()
     idas_exploradas = 0
 
     for grupo_ida in _grupos(buscar_idas()):
@@ -47,8 +54,14 @@ def buscar_itinerarios():
             if not direto:
                 continue
 
+            preco = grupo_volta.get("price", 0)
+            chave = _chave_itinerario(perna_ida, perna_volta, preco)
+            if chave in vistos:
+                continue
+            vistos.add(chave)
+
             encontrados.append({
-                "preco": grupo_volta.get("price", 0),
+                "preco": preco,
                 "duracao_total": grupo_volta.get("total_duration", 0),
                 "perna_ida": perna_ida,
                 "perna_volta": perna_volta,
