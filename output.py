@@ -1,33 +1,39 @@
+"""Rendering of itineraries to a terminal table and a JSON file."""
+
 import json
 
 import config
 
 
-def _rota(perna):
-    segmentos = perna["segmentos"]
-    if not segmentos:
+def _route(leg):
+    """Return the airport-code path of a leg, e.g. "POA > GRU > KRK"."""
+    segments = leg["segments"]
+    if not segments:
         return "?"
-    codigos = [s["de"] for s in segmentos] + [segmentos[-1]["para"]]
-    return " > ".join(codigos)
+    codes = [s["from"] for s in segments] + [segments[-1]["to"]]
+    return " > ".join(codes)
 
 
-def _conexoes(perna):
-    if not perna["conexoes"]:
-        return "direto"
-    return ", ".join(f"{c['aeroporto']} ({c['duracao_min']}min)" for c in perna["conexoes"])
+def _connections(leg):
+    """Return a human-readable list of the leg's connections, or "direct"."""
+    if not leg["connections"]:
+        return "direct"
+    return ", ".join(f"{c['airport']} ({c['duration_min']}min)" for c in leg["connections"])
 
 
-def imprimir_tabela(itinerarios):
-    if not itinerarios:
-        print("Nenhum itinerário encontrado com os critérios.")
+def print_table(itineraries):
+    """Print itineraries as a readable table (price, route, connections, seller)."""
+    if not itineraries:
+        print("No itineraries matched the criteria.")
         return
-    for i, it in enumerate(itinerarios, 1):
-        print(f"{i:>2}. {it['preco']:>9} {config.MOEDA} | {it['duracao_total']} min total | comprar com: {it['comprar_com']}")
-        print(f"     ida:   {_rota(it['perna_ida'])}  | conexões: {_conexoes(it['perna_ida'])}")
-        print(f"     volta: {_rota(it['perna_volta'])}  | conexões: {_conexoes(it['perna_volta'])}")
+    for i, it in enumerate(itineraries, 1):
+        print(f"{i:>2}. {it['price']:>9} {config.CURRENCY} | {it['total_duration']} min total | book with: {it['book_with']}")
+        print(f"     outbound: {_route(it['outbound_leg'])}  | connections: {_connections(it['outbound_leg'])}")
+        print(f"     return:   {_route(it['return_leg'])}  | connections: {_connections(it['return_leg'])}")
         print()
 
 
-def salvar_json(itinerarios, caminho):
-    with open(caminho, "w", encoding="utf-8") as f:
-        json.dump(itinerarios, f, ensure_ascii=False, indent=2)
+def save_json(itineraries, path):
+    """Write the full itinerary details to a UTF-8 JSON file."""
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(itineraries, f, ensure_ascii=False, indent=2)

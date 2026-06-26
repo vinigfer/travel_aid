@@ -1,58 +1,73 @@
-def tem_aeroporto_excluido(perna, excluidos):
-    return any(c["aeroporto"] in excluidos for c in perna["conexoes"])
+"""Pure filter functions deciding whether a leg/itinerary meets the criteria.
+
+Each function operates on the normalized leg shape produced by
+serpapi_client.normalize_leg.
+"""
 
 
-def conexao_min_ok(perna, min_min):
-    return all(c["duracao_min"] >= min_min for c in perna["conexoes"])
+def has_excluded_airport(leg, excluded):
+    """Return True if any connection of the leg uses an excluded airport."""
+    return any(c["airport"] in excluded for c in leg["connections"])
 
 
-def tem_pernoite(perna):
-    # Regra: pernoite se o voo seguinte parte em dia de calendário posterior
-    # ao da chegada do voo anterior. Datas ISO "YYYY-MM-DD" comparam
-    # corretamente como string.
-    # Pré-condição: tempos estão no formato "YYYY-MM-DD HH:MM" separados por
-    # espaço (garantido por serpapi_client.normalizar_perna), portanto
-    # split(" ")[0] extrai corretamente a parte da data.
-    segmentos = perna["segmentos"]
-    for i in range(len(segmentos) - 1):
-        data_chegada = segmentos[i]["chegada"].split(" ")[0]
-        data_partida = segmentos[i + 1]["partida"].split(" ")[0]
-        if data_partida > data_chegada:
+def connection_min_ok(leg, min_minutes):
+    """Return True if every connection lasts at least min_minutes."""
+    return all(c["duration_min"] >= min_minutes for c in leg["connections"])
+
+
+def has_overnight(leg):
+    """Return True if any connection spans into a later calendar day.
+
+    A connection is "overnight" when the next flight departs on a later
+    calendar day than the previous flight arrives.
+    """
+    # Times are "YYYY-MM-DD HH:MM" (guaranteed by normalize_leg), so splitting
+    # on the space yields the date part, and ISO dates compare correctly as
+    # strings.
+    segments = leg["segments"]
+    for i in range(len(segments) - 1):
+        arrival_date = segments[i]["arrival"].split(" ")[0]
+        departure_date = segments[i + 1]["departure"].split(" ")[0]
+        if departure_date > arrival_date:
             return True
     return False
 
 
-def perna_valida(perna, excluidos, min_min):
+def leg_is_valid(leg, excluded, min_minutes):
+    """Return True if the leg passes all filters (excluded, min, no overnight)."""
     return (
-        not tem_aeroporto_excluido(perna, excluidos)
-        and conexao_min_ok(perna, min_min)
-        and not tem_pernoite(perna)
+        not has_excluded_airport(leg, excluded)
+        and connection_min_ok(leg, min_minutes)
+        and not has_overnight(leg)
     )
 
 
-def _normalizar_nome(nome):
-    return nome.strip().lower()
+def _normalize_name(name):
+    """Lowercase and trim a seller/airline name for comparison."""
+    return name.strip().lower()
 
 
-def bookavel_direto(booking_result, companhias_do_voo):
-    # CONFIRMADO contra a API real (Task 2): booking_options NÃO tem campo
-    # booleano de "é companhia". O único identificador do vendedor é a string
-    # `book_with` (ex.: "LATAM", "eDreams", "martiGO"). Detectamos compra direta
-    # comparando `book_with` com os nomes das companhias operadoras do voo.
-    # Matching por subconjunto de tokens (palavras inteiras) para evitar
-    # falsos positivos com nomes curtos (ex.: "LOT" não deve casar com "Lots of Travel").
-    companhias = {_normalizar_nome(c) for c in companhias_do_voo if c}
-    for opcao in booking_result.get("booking_options", []):
-        o = opcao.get("together") or opcao.get("departing") or opcao
-        book_with = o.get("book_with", "")
+def bookable_direct(booking_result, flight_airlines):
+    """Return the seller name if the itinerary is bookable directly with an airline.
+
+    booking_options has no boolean "is airline" field; the only seller id is the
+    `book_with` string. We match it against the operating airline names using
+    whole-word token subsets to avoid false positives with short names (e.g.
+    "LOT" must not match "Lots of Travel"). Returns None if no airline-direct
+    option exists.
+    """
+    airlines = {_normalize_name(a) for a in flight_airlines if a}
+    for option in booking_result.get("booking_options", []):
+        sale = option.get("together") or option.get("departing") or option
+        book_with = sale.get("book_with", "")
         if not book_with:
             continue
-        vendedor = _normalizar_nome(book_with)
-        tokens_vendedor = set(vendedor.split())
-        for c in companhias:
-            tokens_c = set(c.split())
-            if not tokens_c:
+        seller = _normalize_name(book_with)
+        seller_tokens = set(seller.split())
+        for airline in airlines:
+            airline_tokens = set(airline.split())
+            if not airline_tokens:
                 continue
-            if vendedor == c or tokens_c <= tokens_vendedor or tokens_vendedor <= tokens_c:
+            if seller == airline or airline_tokens <= seller_tokens or seller_tokens <= airline_tokens:
                 return book_with
     return None

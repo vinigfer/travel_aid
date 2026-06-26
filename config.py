@@ -1,16 +1,22 @@
+"""Configuration constants for the flight finder.
+
+Edit the values below to change the search. The SerpApi key is read from the
+SERPAPI_API_KEY environment variable and is never hardcoded.
+"""
+
 import os
 
-ORIGEM               = "POA"
-DESTINO              = "KRK"
-DATA_IDA             = "2026-08-01"
-DATA_VOLTA           = "2026-08-17"
-AEROPORTOS_EXCLUIDOS = ["GIG", "CGH"]   # nunca como conexão
-MIN_CONEXAO_MIN      = 120              # 2h mínimo em cada conexão
-MAX_RESULTADOS       = 10
-MAX_IDAS_EXPLORADAS  = 30               # teto de custo
-ADULTOS              = 1
-CLASSE               = 1                # 1=econômica
-MOEDA                = "BRL"
-SORT_BY              = 1                # 1=top flights
+ORIGIN                = "POA"
+DESTINATION           = "KRK"
+DEPARTURE_DATE        = "2026-08-01"
+RETURN_DATE           = "2026-08-17"
+EXCLUDED_AIRPORTS     = ["GIG", "CGH"]   # never allowed as a connection
+MIN_CONNECTION_MIN    = 120              # minimum 2h at each connection
+MAX_RESULTS           = 10
+MAX_OUTBOUNDS_EXPLORED = 30              # cost ceiling
+ADULTS                = 1
+TRAVEL_CLASS          = 1                # 1=economy
+CURRENCY              = "BRL"
+SORT_BY               = 1                # 1=top flights
 
 SERPAPI_API_KEY = os.environ.get("SERPAPI_API_KEY")

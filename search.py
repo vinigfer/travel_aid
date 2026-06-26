@@ -1,78 +1,93 @@
+"""Orchestrates the 3-level SerpApi pipeline into validated itineraries.
+
+Searches outbounds, drills each into returns, keeps only airline-direct,
+deduplicates, and stops once enough results are collected (economic strategy).
+"""
+
 import config
 from serpapi_client import (
-    buscar_idas,
-    buscar_voltas,
-    buscar_booking_options,
-    normalizar_perna,
+    search_outbound,
+    search_returns,
+    search_booking_options,
+    normalize_leg,
 )
-from filters import perna_valida, bookavel_direto
+from filters import leg_is_valid, bookable_direct
 
 
-def _grupos(resultado):
-    return (resultado.get("best_flights") or []) + (resultado.get("other_flights") or [])
+def _groups(result):
+    """Union the best_flights and other_flights lists of a response."""
+    return (result.get("best_flights") or []) + (result.get("other_flights") or [])
 
 
-def _chave_itinerario(perna_ida, perna_volta, preco):
-    def horarios(p):
-        return tuple((s["de"], s["para"], s["partida"], s["chegada"]) for s in p["segmentos"])
-    return (horarios(perna_ida), horarios(perna_volta), preco)
+def _itinerary_key(outbound_leg, return_leg, price):
+    """Build a dedup key from both legs' routes/times plus the price."""
+    def times(leg):
+        return tuple((s["from"], s["to"], s["departure"], s["arrival"]) for s in leg["segments"])
+    return (times(outbound_leg), times(return_leg), price)
 
 
-def buscar_itinerarios():
-    encontrados = []
-    vistos = set()
-    idas_exploradas = 0
+def search_itineraries():
+    """Search and return (itineraries, ceiling_reached).
 
-    for grupo_ida in _grupos(buscar_idas()):
-        if idas_exploradas >= config.MAX_IDAS_EXPLORADAS:
+    Each itinerary is a dict with keys price, total_duration, outbound_leg,
+    return_leg, book_with and airlines. Results are sorted by price ascending;
+    ceiling_reached is True when the exploration cap was hit before filling
+    MAX_RESULTS.
+    """
+    found = []
+    seen = set()
+    outbounds_explored = 0
+
+    for outbound_group in _groups(search_outbound()):
+        if outbounds_explored >= config.MAX_OUTBOUNDS_EXPLORED:
             break
 
-        token = grupo_ida.get("departure_token")
+        token = outbound_group.get("departure_token")
         if not token:
             continue
 
-        perna_ida = normalizar_perna(grupo_ida)
-        if not perna_valida(perna_ida, config.AEROPORTOS_EXCLUIDOS, config.MIN_CONEXAO_MIN):
+        outbound_leg = normalize_leg(outbound_group)
+        if not leg_is_valid(outbound_leg, config.EXCLUDED_AIRPORTS, config.MIN_CONNECTION_MIN):
             continue
 
-        idas_exploradas += 1
+        outbounds_explored += 1
 
-        for grupo_volta in _grupos(buscar_voltas(token)):
-            perna_volta = normalizar_perna(grupo_volta)
-            if not perna_valida(perna_volta, config.AEROPORTOS_EXCLUIDOS, config.MIN_CONEXAO_MIN):
+        for return_group in _groups(search_returns(token)):
+            return_leg = normalize_leg(return_group)
+            if not leg_is_valid(return_leg, config.EXCLUDED_AIRPORTS, config.MIN_CONNECTION_MIN):
                 continue
 
-            booking_token = grupo_volta.get("booking_token")
+            booking_token = return_group.get("booking_token")
             if not booking_token:
                 continue
 
-            companhias = (
-                {s["companhia"] for s in perna_ida["segmentos"]}
-                | {s["companhia"] for s in perna_volta["segmentos"]}
+            airlines = (
+                {s["airline"] for s in outbound_leg["segments"]}
+                | {s["airline"] for s in return_leg["segments"]}
             )
-            direto = bookavel_direto(buscar_booking_options(booking_token), companhias)
-            if not direto:
+            book_with = bookable_direct(search_booking_options(booking_token), airlines)
+            if not book_with:
                 continue
 
-            preco = grupo_volta.get("price", 0)
-            chave = _chave_itinerario(perna_ida, perna_volta, preco)
-            if chave in vistos:
+            price = return_group.get("price", 0)
+            key = _itinerary_key(outbound_leg, return_leg, price)
+            if key in seen:
                 continue
-            vistos.add(chave)
+            seen.add(key)
 
-            encontrados.append({
-                "preco": preco,
-                "duracao_total": grupo_volta.get("total_duration", 0),
-                "perna_ida": perna_ida,
-                "perna_volta": perna_volta,
-                "comprar_com": direto,
-                "companhias": sorted(c for c in companhias if c),
+            found.append({
+                "price": price,
+                "total_duration": return_group.get("total_duration", 0),
+                "outbound_leg": outbound_leg,
+                "return_leg": return_leg,
+                "book_with": book_with,
+                "airlines": sorted(a for a in airlines if a),
             })
 
-            if len(encontrados) >= config.MAX_RESULTADOS:
-                encontrados.sort(key=lambda it: it["preco"])
-                return encontrados, False
+            if len(found) >= config.MAX_RESULTS:
+                found.sort(key=lambda it: it["price"])
+                return found, False
 
-    encontrados.sort(key=lambda it: it["preco"])
-    teto_atingido = len(encontrados) < config.MAX_RESULTADOS and idas_exploradas >= config.MAX_IDAS_EXPLORADAS
-    return encontrados, teto_atingido
+    found.sort(key=lambda it: it["price"])
+    ceiling_reached = len(found) < config.MAX_RESULTS and outbounds_explored >= config.MAX_OUTBOUNDS_EXPLORED
+    return found, ceiling_reached
