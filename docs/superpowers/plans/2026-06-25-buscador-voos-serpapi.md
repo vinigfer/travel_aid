@@ -279,12 +279,23 @@ def perna_valida(perna, excluidos, min_min):
     )
 
 
+def _normalizar_nome(nome):
+    return nome.strip().lower()
+
+
 def bookavel_direto(booking_result, companhias_do_voo):
+    # CONFIRMADO contra a API real (Task 2): booking_options NÃO tem campo
+    # booleano de "é companhia". O único identificador do vendedor é a string
+    # `book_with` (ex.: "LATAM", "eDreams", "martiGO"). Detectamos compra direta
+    # comparando `book_with` com os nomes das companhias operadoras do voo.
+    companhias = {_normalizar_nome(c) for c in companhias_do_voo if c}
     for opcao in booking_result.get("booking_options", []):
         o = opcao.get("together") or opcao.get("departing") or opcao
         book_with = o.get("book_with", "")
-        eh_companhia = o.get("airline")  # confirmar nome do campo na Task 2, Step 3
-        if eh_companhia is True or (book_with and book_with in companhias_do_voo):
+        if not book_with:
+            continue
+        vendedor = _normalizar_nome(book_with)
+        if any(vendedor == c or c in vendedor or vendedor in c for c in companhias):
             return book_with
     return None
 ```
@@ -311,18 +322,26 @@ min 120 ok=False: False
 excluido GRU=True: True
 ```
 
-- [ ] **Step 3: Verificar `bookavel_direto` contra a amostra**
+- [ ] **Step 3: Verificar `bookavel_direto` (caso positivo sintético + amostra real)**
 
 Run:
 ```bash
 . .venv/bin/activate && python3 -c "
 import json
 from filters import bookavel_direto
-b = json.load(open('samples/booking.json'))
-print('direto:', bookavel_direto(b, set()))
+# caso positivo sintético: vendedor == companhia operadora
+pos = {'booking_options':[{'together':{'book_with':'LATAM'}}]}
+print('direto (espera LATAM):', bookavel_direto(pos, {'LATAM','LOT'}))
+# caso real do sample: só OTAs (eDreams/martiGO), sem companhia -> None
+real = json.load(open('samples/booking.json'))
+print('direto real (espera None):', bookavel_direto(real, {'LATAM','LOT','Lufthansa'}))
 "
 ```
-Expected: imprime o nome de uma companhia (ex.: `direto: LATAM`) se a rota tiver compra direta, ou `None`. Se vier `None` mas você sabe que há compra direta, revise o nome do campo booleano confirmado na Task 2, Step 3.
+Expected:
+```
+direto (espera LATAM): LATAM
+direto real (espera None): None
+```
 
 - [ ] **Step 4: Commit** (pule se git não inicializado)
 
@@ -544,4 +563,4 @@ git commit -m "feat: saída em tabela/JSON e ponto de entrada"
 
 - **Cobertura do spec:** configuração (Task 1), fluxo de 3 chamadas e tokens (Task 2), todos os filtros incl. pernoite por dia de calendário e compra direta (Task 3), estratégia econômica + teto + ordenação por preço (Task 4), saída tabela+JSON e aviso de teto (Task 5). Estrutura de módulos do spec respeitada (`config`, `serpapi_client`, `filters`, `search`, `output`, `main`); `tests/` omitido conforme spec.
 - **Consequência do `sort_by=1`** documentada no spec; o pipeline itera na ordem da API e ordena por preço só na exibição — comportamento esperado.
-- **Pontos a confirmar contra resposta real** (Task 2, Step 3): se o grupo de voltas representa só a volta e carrega `booking_token`; nome exato do campo booleano de "é companhia" em `booking_options`. O código usa acesso defensivo (`.get`) e fallback por nome de companhia para tolerar divergências.
+- **Confirmado contra resposta real (Task 2):** os grupos de voltas carregam `booking_token` no nível do grupo; `booking_options` **não** tem campo booleano de "é companhia" — o vendedor é só a string `book_with`. Por isso `bookavel_direto` detecta compra direta exclusivamente por correspondência de nome entre `book_with` e as companhias operadoras do voo. Em algumas amostras o `best_flights` vem vazio e os resultados estão em `other_flights` (o código já une os dois).
